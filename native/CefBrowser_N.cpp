@@ -74,7 +74,61 @@ int GetCefModifiersSdl(JNIEnv* env, jclass cls, int modifiers) {
   return cef_modifiers;
 }
 
+// SDL turns a scan code into a key code by setting this bit, see SDLK_SCANCODE_MASK
+// in SDL_keycode.h.
+const int kSdlkScancodeMask = 1 << 30;
+
+// The keypad shares its scan codes with the navigation keys, so SDL's key code is
+// what tells them apart: with Num Lock on it is the keypad key, with Num Lock off
+// the navigation key with the same scan code.
+bool IsKeypadKeyCode(int sdl_keycode, jlong sdl_scancode) {
+  return sdl_scancode >= 84 &&  // SDL_SCANCODE_KP_DIVIDE
+         sdl_scancode <= 99 &&  // SDL_SCANCODE_KP_PERIOD
+         sdl_keycode == (kSdlkScancodeMask | static_cast<int>(sdl_scancode));
+}
+
 #if defined(OS_WIN)
+// The virtual key of a keypad key, which its scan code does not tell: the keypad
+// shares the scan codes of the navigation keys.
+BYTE KeypadVirtualKeyCode(jlong sdl_scancode) {
+  switch (static_cast<int>(sdl_scancode)) {
+    case 84:  // SDL_SCANCODE_KP_DIVIDE
+      return VK_DIVIDE;
+    case 85:  // SDL_SCANCODE_KP_MULTIPLY
+      return VK_MULTIPLY;
+    case 86:  // SDL_SCANCODE_KP_MINUS
+      return VK_SUBTRACT;
+    case 87:  // SDL_SCANCODE_KP_PLUS
+      return VK_ADD;
+    case 88:  // SDL_SCANCODE_KP_ENTER
+      return VK_RETURN;
+    case 89:  // SDL_SCANCODE_KP_1
+      return VK_NUMPAD1;
+    case 90:  // SDL_SCANCODE_KP_2
+      return VK_NUMPAD2;
+    case 91:  // SDL_SCANCODE_KP_3
+      return VK_NUMPAD3;
+    case 92:  // SDL_SCANCODE_KP_4
+      return VK_NUMPAD4;
+    case 93:  // SDL_SCANCODE_KP_5
+      return VK_NUMPAD5;
+    case 94:  // SDL_SCANCODE_KP_6
+      return VK_NUMPAD6;
+    case 95:  // SDL_SCANCODE_KP_7
+      return VK_NUMPAD7;
+    case 96:  // SDL_SCANCODE_KP_8
+      return VK_NUMPAD8;
+    case 97:  // SDL_SCANCODE_KP_9
+      return VK_NUMPAD9;
+    case 98:  // SDL_SCANCODE_KP_0
+      return VK_NUMPAD0;
+    case 99:  // SDL_SCANCODE_KP_PERIOD
+      return VK_DECIMAL;
+    default:
+      return 0;
+  }
+}
+
 // Maps an SDL scancode (USB HID usage id) to a Windows scan code (PS/2 set 1).
 //
 // SDL_KeyboardEvent carries the platform scan code, but it is not exposed by
@@ -188,14 +242,36 @@ long MapScanCodeSdl(int sdl_scancode, int sdl_keycode) {
       return 58;
     case 83:  // SDL_SCANCODE_NUMLOCKCLEAR
       return 69;
+    case 84:  // SDL_SCANCODE_KP_DIVIDE
+      return 53;
+    case 85:  // SDL_SCANCODE_KP_MULTIPLY
+      return 55;
+    case 86:  // SDL_SCANCODE_KP_MINUS
+      return 74;
+    case 87:  // SDL_SCANCODE_KP_PLUS
+      return 78;
+    case 89:  // SDL_SCANCODE_KP_1
+      return 79;
     case 90:  // SDL_SCANCODE_KP_2
       return 80;
+    case 91:  // SDL_SCANCODE_KP_3
+      return 81;
     case 92:  // SDL_SCANCODE_KP_4
       return 75;
+    case 93:  // SDL_SCANCODE_KP_5
+      return 76;
     case 94:  // SDL_SCANCODE_KP_6
       return 77;
+    case 95:  // SDL_SCANCODE_KP_7
+      return 71;
     case 96:  // SDL_SCANCODE_KP_8
       return 72;
+    case 97:  // SDL_SCANCODE_KP_9
+      return 73;
+    case 98:  // SDL_SCANCODE_KP_0
+      return 82;
+    case 99:  // SDL_SCANCODE_KP_PERIOD
+      return 83;
     default:
       break;
   }
@@ -876,6 +952,47 @@ int GetControlCharacter(KeyboardCode windows_key_code, bool shift) {
   }
 }
 
+// The X11 keysym of a keypad key, which its scan code does not tell: the keypad
+// shares the scan codes of the navigation keys.
+long KeypadKeySym(jlong sdl_scancode) {
+  switch (static_cast<int>(sdl_scancode)) {
+    case 84:  // SDL_SCANCODE_KP_DIVIDE
+      return XK_KP_Divide;
+    case 85:  // SDL_SCANCODE_KP_MULTIPLY
+      return XK_KP_Multiply;
+    case 86:  // SDL_SCANCODE_KP_MINUS
+      return XK_KP_Subtract;
+    case 87:  // SDL_SCANCODE_KP_PLUS
+      return XK_KP_Add;
+    case 88:  // SDL_SCANCODE_KP_ENTER
+      return XK_KP_Enter;
+    case 89:  // SDL_SCANCODE_KP_1
+      return XK_KP_1;
+    case 90:  // SDL_SCANCODE_KP_2
+      return XK_KP_2;
+    case 91:  // SDL_SCANCODE_KP_3
+      return XK_KP_3;
+    case 92:  // SDL_SCANCODE_KP_4
+      return XK_KP_4;
+    case 93:  // SDL_SCANCODE_KP_5
+      return XK_KP_5;
+    case 94:  // SDL_SCANCODE_KP_6
+      return XK_KP_6;
+    case 95:  // SDL_SCANCODE_KP_7
+      return XK_KP_7;
+    case 96:  // SDL_SCANCODE_KP_8
+      return XK_KP_8;
+    case 97:  // SDL_SCANCODE_KP_9
+      return XK_KP_9;
+    case 98:  // SDL_SCANCODE_KP_0
+      return XK_KP_0;
+    case 99:  // SDL_SCANCODE_KP_PERIOD
+      return XK_KP_Decimal;
+    default:
+      return 0;
+  }
+}
+
 #endif  // defined(OS_LINUX)
 
 #if defined(OS_MACOSX)
@@ -1035,6 +1152,47 @@ int GetMacKeyCodeFromChar(int key_char) {
   }
 
   return -1;
+}
+
+// The virtual key code of a keypad key, which its scan code does not tell: the
+// keypad shares the scan codes of the navigation keys.
+long KeypadMacKeyCode(jlong sdl_scancode) {
+  switch (static_cast<int>(sdl_scancode)) {
+    case 84:  // SDL_SCANCODE_KP_DIVIDE
+      return kVK_ANSI_KeypadDivide;
+    case 85:  // SDL_SCANCODE_KP_MULTIPLY
+      return kVK_ANSI_KeypadMultiply;
+    case 86:  // SDL_SCANCODE_KP_MINUS
+      return kVK_ANSI_KeypadMinus;
+    case 87:  // SDL_SCANCODE_KP_PLUS
+      return kVK_ANSI_KeypadPlus;
+    case 88:  // SDL_SCANCODE_KP_ENTER
+      return kVK_ANSI_KeypadEnter;
+    case 89:  // SDL_SCANCODE_KP_1
+      return kVK_ANSI_Keypad1;
+    case 90:  // SDL_SCANCODE_KP_2
+      return kVK_ANSI_Keypad2;
+    case 91:  // SDL_SCANCODE_KP_3
+      return kVK_ANSI_Keypad3;
+    case 92:  // SDL_SCANCODE_KP_4
+      return kVK_ANSI_Keypad4;
+    case 93:  // SDL_SCANCODE_KP_5
+      return kVK_ANSI_Keypad5;
+    case 94:  // SDL_SCANCODE_KP_6
+      return kVK_ANSI_Keypad6;
+    case 95:  // SDL_SCANCODE_KP_7
+      return kVK_ANSI_Keypad7;
+    case 96:  // SDL_SCANCODE_KP_8
+      return kVK_ANSI_Keypad8;
+    case 97:  // SDL_SCANCODE_KP_9
+      return kVK_ANSI_Keypad9;
+    case 98:  // SDL_SCANCODE_KP_0
+      return kVK_ANSI_Keypad0;
+    case 99:  // SDL_SCANCODE_KP_PERIOD
+      return kVK_ANSI_KeypadDecimal;
+    default:
+      return -1;
+  }
 }
 #endif  // defined(OS_MACOSX)
 
@@ -1835,7 +1993,9 @@ Java_org_cef_browser_CefBrowser_1N_N_1SendKeyEvent(JNIEnv* env,
 
 #if defined(OS_WIN)
   long win_scancode = MapScanCodeSdl(static_cast<int>(sdl_scancode), key_code);
-  BYTE VkCode = LOBYTE(MapVirtualKey(win_scancode, MAPVK_VSC_TO_VK));
+  BYTE VkCode = IsKeypadKeyCode(key_code, sdl_scancode)
+                    ? KeypadVirtualKeyCode(sdl_scancode)
+                    : LOBYTE(MapVirtualKey(win_scancode, MAPVK_VSC_TO_VK));
   cef_event.native_key_code = (win_scancode << 16) |  // key scan code
                               1;                       // key repeat count
 #elif defined(OS_LINUX) || defined(OS_MACOSX)
@@ -1901,6 +2061,8 @@ Java_org_cef_browser_CefBrowser_1N_N_1SendKeyEvent(JNIEnv* env,
       cef_event.native_key_code = XK_Tab;
     else if (key_code == JNI_STATIC(SDLK_UP))
       cef_event.native_key_code = XK_Up;
+    else if (IsKeypadKeyCode(key_code, sdl_scancode))
+      cef_event.native_key_code = KeypadKeySym(sdl_scancode);
     else
       cef_event.native_key_code = key_char;
   }
@@ -1996,6 +2158,13 @@ Java_org_cef_browser_CefBrowser_1N_N_1SendKeyEvent(JNIEnv* env,
   } else if (cef_event.native_key_code == 0 && key_code == JNI_STATIC(SDLK_UP)) {
     cef_event.native_key_code = kVK_UpArrow;
     cef_event.unmodified_character = /* NSUpArrowFunctionKey */ 0xF700;
+  } else if (cef_event.native_key_code == 0 &&
+             IsKeypadKeyCode(key_code, sdl_scancode)) {
+    cef_event.native_key_code = KeypadMacKeyCode(sdl_scancode);
+    if (cef_event.native_key_code == -1)
+      return;
+
+    cef_event.unmodified_character = 0;
   } else if (cef_event.native_key_code == 0) {
     cef_event.native_key_code = GetMacKeyCodeFromChar(key_char);
     if (cef_event.native_key_code == -1)
