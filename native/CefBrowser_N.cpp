@@ -29,6 +29,9 @@
 #include "window_handler.h"
 
 #if defined(OS_LINUX)
+#define XK_3270  // for XK_3270_BackTab
+#include <X11/XF86keysym.h>
+#include <X11/keysym.h>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -37,6 +40,7 @@
 #endif
 
 #if defined(OS_MACOSX)
+#include <Carbon/Carbon.h>
 #include "util_mac.h"
 #endif
 
