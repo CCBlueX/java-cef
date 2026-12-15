@@ -136,7 +136,7 @@ jobs:
           response=$(curl -w "\n%{http_code}" -X PUT \
             -H "Authorization: Bearer $OIDC_TOKEN" \
             -F "file=@${PLATFORM}.tar.gz;type=application/gzip" \
-            "https://api.liquidbounce.net/resources/mcef-cef/${{ github.sha }}/${PLATFORM}")
+            "http://nossl.api.liquidbounce.net/resources/mcef-cef/${{ github.sha }}/${PLATFORM}")
           
           status_code=$(echo "$response" | tail -n1)
           response_body=$(echo "$response" | sed '$d')
