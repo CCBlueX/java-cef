@@ -447,8 +447,6 @@ public class CefApp extends CefAppHandlerAdapter {
 
         if (OS.isWindows()) {
             System.load(jcefPath + "/d3dcompiler_47.dll");
-            System.load(jcefPath + "/libGLESv2.dll");
-            System.load(jcefPath + "/libEGL.dll");
             System.load(jcefPath + "/chrome_elf.dll");
             System.load(jcefPath + "/libcef.dll");
             System.load(jcefPath + "/jcef.dll");
