@@ -54,11 +54,6 @@ public class MainFrame extends JFrame {
      * way to the browser UI.
      */
     private MainFrame(String startURL, boolean useOSR, boolean isTransparent) {
-        this(initializeClient(useOSR), startURL, useOSR, isTransparent);
-    }
-
-    // Constructor arguments are evaluated before JFrame creates its Swing peers.
-    private static CefClient initializeClient(boolean useOSR) {
         // (1) The entry point to JCEF is always the class CefApp. There is only one
         //     instance per application and therefore you have to call the method
         //     "getInstance()" instead of a CTOR.
@@ -76,7 +71,7 @@ public class MainFrame extends JFrame {
         });
         CefSettings settings = new CefSettings();
         settings.windowless_rendering_enabled = useOSR;
-        CefApp cefApp = CefApp.getInstance(settings);
+        cefApp_ = CefApp.getInstance(settings);
 
         // (2) JCEF can handle one to many browser instances simultaneous. These
         //     browser instances are logically grouped together by an instance of
@@ -92,12 +87,7 @@ public class MainFrame extends JFrame {
         //     events. By assigning handlers to CefClient you can control the
         //     behavior of the browser. See tests.detailed.MainFrame for an example
         //     of how to use these handlers.
-        return cefApp.createClient();
-    }
-
-    private MainFrame(CefClient client, String startURL, boolean useOSR, boolean isTransparent) {
-        cefApp_ = CefApp.getInstance();
-        client_ = client;
+        client_ = cefApp_.createClient();
 
         // (3) One CefBrowser instance is responsible to control what you'll see on
         //     the UI component of the instance. It can be displayed off-screen
@@ -132,7 +122,7 @@ public class MainFrame extends JFrame {
         client_.addDisplayHandler(new CefDisplayHandlerAdapter() {
             @Override
             public void onAddressChange(CefBrowser browser, CefFrame frame, String url) {
-                SwingUtilities.invokeLater(() -> address_.setText(url));
+                address_.setText(url);
             }
         });
 
@@ -193,6 +183,6 @@ public class MainFrame extends JFrame {
         // to Google as the very first loaded page. Windowed rendering mode is used by
         // default. If you want to test OSR mode set |useOsr| to true and recompile.
         boolean useOsr = false;
-        SwingUtilities.invokeLater(() -> new MainFrame("http://www.google.com", useOsr, false));
+        new MainFrame("http://www.google.com", useOsr, false);
     }
 }

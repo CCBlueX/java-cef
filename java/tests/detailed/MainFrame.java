@@ -71,27 +71,21 @@ public class MainFrame extends BrowserFrame {
 
         // MainFrame keeps all the knowledge to display the embedded browser
         // frame.
-        final boolean osrEnabled = osrEnabledArg;
-        final boolean transparentPaintingEnabled = transparentPaintingEnabledArg;
-        final boolean immediate = createImmediately;
-        final int frameRate = windowless_frame_rate;
-        SwingUtilities.invokeLater(() -> {
-            final MainFrame frame = new MainFrame(
-                    osrEnabled, transparentPaintingEnabled, immediate, frameRate, args);
-            frame.setSize(800, 600);
-            frame.setVisible(true);
+        final MainFrame frame = new MainFrame(osrEnabledArg, transparentPaintingEnabledArg,
+                createImmediately, windowless_frame_rate, args);
+        frame.setSize(800, 600);
+        frame.setVisible(true);
 
-            if (osrEnabled && frameRate != 0) {
-                frame.getBrowser().getWindowlessFrameRate().thenAccept(
-                        framerate -> System.out.println("Framerate is:" + framerate));
+        if (osrEnabledArg && windowless_frame_rate != 0) {
+            frame.getBrowser().getWindowlessFrameRate().thenAccept(
+                    framerate -> System.out.println("Framerate is:" + framerate));
 
-                frame.getBrowser().setWindowlessFrameRate(2);
-                frame.getBrowser().getWindowlessFrameRate().thenAccept(
-                        framerate -> System.out.println("Framerate is:" + framerate));
+            frame.getBrowser().setWindowlessFrameRate(2);
+            frame.getBrowser().getWindowlessFrameRate().thenAccept(
+                    framerate -> System.out.println("Framerate is:" + framerate));
 
-                frame.getBrowser().setWindowlessFrameRate(frameRate);
-            }
-        });
+            frame.getBrowser().setWindowlessFrameRate(windowless_frame_rate);
+        }
     }
 
     private final CefClient client_;
@@ -105,12 +99,9 @@ public class MainFrame extends BrowserFrame {
 
     public MainFrame(boolean osrEnabled, boolean transparentPaintingEnabled,
             boolean createImmediately, int windowless_frame_rate, String[] args) {
-        this(initializeClient(osrEnabled, args), osrEnabled, transparentPaintingEnabled,
-                createImmediately, windowless_frame_rate);
-    }
+        this.osr_enabled_ = osrEnabled;
+        this.transparent_painting_enabled_ = transparentPaintingEnabled;
 
-    // Initialize CEF before the delegated constructor creates JFrame's peers.
-    private static CefClient initializeClient(boolean osrEnabled, String[] args) {
         CefApp myApp;
         if (CefApp.getState() != CefApp.CefAppState.INITIALIZED) {
             // 1) CefApp is the entry point for JCEF. You can pass
@@ -139,14 +130,7 @@ public class MainFrame extends BrowserFrame {
         //    of JCEF/CEF will be initialized and an  instance of
         //    CefClient will be created. You can create one to many
         //    instances of CefClient.
-        return myApp.createClient();
-    }
-
-    private MainFrame(CefClient client, boolean osrEnabled, boolean transparentPaintingEnabled,
-            boolean createImmediately, int windowless_frame_rate) {
-        this.osr_enabled_ = osrEnabled;
-        this.transparent_painting_enabled_ = transparentPaintingEnabled;
-        client_ = client;
+        client_ = myApp.createClient();
 
         // 2) You have the ability to pass different handlers to your
         //    instance of CefClient. Each handler is responsible to
@@ -294,7 +278,8 @@ public class MainFrame extends BrowserFrame {
         menuBar.addBookmark("Fullscreen Test",
                 "https://www.w3schools.com/howto/tryit.asp?filename=tryhow_js_fullscreen2");
         menuBar.addBookmarkSeparator();
-        menuBar.addBookmark("javachromiumembedded", "https://github.com/chromiumembedded/java-cef");
+        menuBar.addBookmark(
+                "javachromiumembedded", "https://github.com/chromiumembedded/java-cef");
         menuBar.addBookmark("chromiumembedded", "https://github.com/chromiumembedded/cef");
         setJMenuBar(menuBar);
     }

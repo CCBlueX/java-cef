@@ -104,15 +104,10 @@ class TestFrame extends JFrame implements CefLifeSpanHandler, CefLoadHandler, Ce
     }
 
     protected void createBrowser(String startURL) {
-        createBrowser(startURL, false /* useOSR */);
-    }
-
-    protected void createBrowser(String startURL, boolean useOSR) {
         assertNull(browser_);
-        browser_ = client_.createBrowser(startURL, useOSR, false /* isTransparent */);
+        browser_ = client_.createBrowser(startURL, false /* isTransparent */);
         assertNotNull(browser_);
 
-        getContentPane().add(browser_.getUIComponent(), BorderLayout.CENTER);
         pack();
         setSize(800, 600);
         setVisible(true);
@@ -231,9 +226,6 @@ class TestFrame extends JFrame implements CefLifeSpanHandler, CefLoadHandler, Ce
     public CefResourceRequestHandler getResourceRequestHandler(CefBrowser browser, CefFrame frame,
             CefRequest request, boolean isNavigation, boolean isDownload, String requestInitiator,
             BoolRef disableDefaultHandling) {
-        // Tests serve registered resources only. Never fall back to the network.
-        disableDefaultHandling.set(true);
-        if (debugPrint()) System.out.println("getResourceRequestHandler " + request.getURL());
         return this;
     }
 
@@ -269,7 +261,6 @@ class TestFrame extends JFrame implements CefLifeSpanHandler, CefLoadHandler, Ce
     @Override
     public CefResourceHandler getResourceHandler(
             CefBrowser browser, CefFrame frame, CefRequest request) {
-        if (debugPrint()) System.out.println("getResourceHandler " + request.getURL());
         if (resourceMap_ != null) {
             String url = request.getURL();
 

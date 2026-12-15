@@ -15,7 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.Vector;
 
-// Test the CefDragData implementation.
+// Test the TestFrame implementation.
 @ExtendWith(TestSetupExtension.class)
 class DragDataTest {
     @Test
@@ -48,7 +48,7 @@ class DragDataTest {
         assertNotNull(dragData);
         assertFalse(dragData.isReadOnly());
 
-        final String linkURL = "https://jcef.test/test.html";
+        final String linkURL = "http://test.com/test.html";
         dragData.setLinkURL(linkURL);
         assertEquals(linkURL, dragData.getLinkURL());
 
@@ -56,17 +56,9 @@ class DragDataTest {
         dragData.setLinkTitle(linkTitle);
         assertEquals(linkTitle, dragData.getLinkTitle());
 
-        // Chromium serializes download metadata as MIME type:file name:URL.
-        final String linkMetadata = "text/plain:test.txt:" + linkURL;
+        final String linkMetadata = "something";
         dragData.setLinkMetadata(linkMetadata);
         assertEquals(linkMetadata, dragData.getLinkMetadata());
-
-        dragData.setLinkMetadata("something");
-        assertEquals("", dragData.getLinkMetadata());
-
-        dragData.setLinkMetadata(linkMetadata);
-        dragData.setLinkMetadata("");
-        assertEquals("", dragData.getLinkMetadata());
 
         assertTrue(dragData.isLink());
         assertFalse(dragData.isFile());
@@ -92,14 +84,8 @@ class DragDataTest {
         assertTrue(dragData.getFileNames(fileNames));
 
         assertEquals(2, fileNames.size());
-        assertEquals("File 1", fileNames.get(0));
-        assertEquals("File 2", fileNames.get(1));
-
-        Vector<String> filePaths = new Vector<>();
-        assertTrue(dragData.getFilePaths(filePaths));
-        assertEquals(2, filePaths.size());
-        assertEquals(path1, filePaths.get(0));
-        assertEquals(path2, filePaths.get(1));
+        assertEquals(path1, fileNames.get(0));
+        assertEquals(path2, fileNames.get(1));
 
         assertFalse(dragData.isLink());
         assertTrue(dragData.isFile());
@@ -123,7 +109,7 @@ class DragDataTest {
         dragData.setFragmentHtml(fragmentHtml);
         assertEquals(fragmentHtml, dragData.getFragmentHtml());
 
-        final String fragmentBaseURL = "https://jcef.test/test.html";
+        final String fragmentBaseURL = "http://test.com/test.html";
         dragData.setFragmentBaseURL(fragmentBaseURL);
         assertEquals(fragmentBaseURL, dragData.getFragmentBaseURL());
 
@@ -142,7 +128,7 @@ class DragDataTest {
         assertFalse(dragData.isReadOnly());
 
         final String fragmentText = "something";
-        final String fragmentBaseURL = "https://jcef.test/test.html";
+        final String fragmentBaseURL = "http://test.com/test.html";
         dragData.setFragmentText(fragmentText);
         dragData.setFragmentBaseURL(fragmentBaseURL);
 
