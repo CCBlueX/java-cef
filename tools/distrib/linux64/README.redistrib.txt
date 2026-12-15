@@ -10,9 +10,9 @@ The following components are required. JCEF will not function without them.
 * Java archives.
     jcef.jar
     gluegen-rt.jar
-    gluegen-rt-natives-linux-amd64.jar
+    gluegen-rt-natives-$JOGAMP_PLATFORM$.jar
     jogl-all.jar
-    jogl-all-natives-linux-amd64.jar
+    jogl-all-natives-$JOGAMP_PLATFORM$.jar
 
 * CEF JNI library.
     libjcef.so
@@ -27,8 +27,7 @@ The following components are required. JCEF will not function without them.
   * icudtl.dat
 
 * V8 snapshot data.
-  * natives_blob.bin
-  * snapshot_blob.bin
+  * v8_context_snapshot.bin
 
 Optional components:
 

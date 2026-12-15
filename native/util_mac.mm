@@ -7,8 +7,11 @@
 
 #import <Cocoa/Cocoa.h>
 #import <Foundation/NSLock.h>
+#import <QuartzCore/QuartzCore.h>
 #import <jni.h>
 #include <objc/runtime.h>
+
+#include <memory>
 
 #include "include/base/cef_callback.h"
 #include "include/cef_app.h"
@@ -18,6 +21,7 @@
 
 #include "client_app.h"
 #include "client_handler.h"
+#include "context.h"
 #include "critical_wait.h"
 #include "jni_util.h"
 #include "render_handler.h"
@@ -26,10 +30,24 @@
 
 namespace {
 
+bool IsMouseEventOverView(NSEvent* event, NSView* view) {
+  NSWindow* window = [event window];
+  if (!window || window != [view window])
+    return false;
+
+  const NSPoint point = [view convertPoint:[event locationInWindow]
+                                  fromView:nil];
+  // Constrain the local hit test to both the view bounds and ancestor clipping.
+  const NSRect hit_rect = NSIntersectionRect([view bounds], [view visibleRect]);
+  return [view mouse:point inRect:hit_rect];
+}
+
 static std::set<CefWindowHandle> g_browsers_;
 static CriticalLock g_browsers_lock_;
 id g_mouse_monitor_ = nil;
 static CefRefPtr<ClientApp> g_client_app_ = nullptr;
+bool g_shutting_down_ = false;         // Accessed only on AppKit.
+bool g_displaying_awt_layer_ = false;  // Accessed only on AppKit.
 bool g_handling_send_event = false;
 
 }  // namespace
@@ -64,6 +82,7 @@ bool g_handling_send_event = false;
 + (void)shutdown;
 + (void)doMessageLoopWork;
 + (void)setVisibility:(SetVisibilityParams*)params;
++ (void)displayDuringLiveResize:(NSNotification*)notification;
 
 @end  // interface CefHandler
 
@@ -72,6 +91,7 @@ bool g_handling_send_event = false;
 // functionality to NSApplication using categories and swizzling.
 @interface NSApplication (JCEFApplication) <CefAppProtocol>
 
++ (void)installJcefMouseMonitor;
 - (BOOL)isHandlingSendEvent;
 - (void)setHandlingSendEvent:(BOOL)handlingSendEvent;
 - (void)_swizzled_sendEvent:(NSEvent*)event;
@@ -93,7 +113,12 @@ bool g_handling_send_event = false;
   Method swizzledTerm =
       class_getInstanceMethod(self, @selector(_swizzled_terminate:));
   method_exchangeImplementations(originalTerm, swizzledTerm);
+}
 
++ (void)installJcefMouseMonitor {
+  ASSERT([NSThread isMainThread]);
+  if (g_mouse_monitor_ || g_shutting_down_)
+    return;
   g_mouse_monitor_ = [NSEvent
       addLocalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown |
                                             NSEventMaskLeftMouseUp |
@@ -112,9 +137,11 @@ bool g_handling_send_event = false;
                                      // Get corresponding CefWindowHandle of
                                      // Java-Canvas
                                      NSView* browser = nullptr;
-                                     NSPoint absPos = [evt locationInWindow];
-                                     NSWindow* evtWin = [evt window];
                                      g_browsers_lock_.Lock();
+                                     if (g_browsers_.empty()) {
+                                       g_browsers_lock_.Unlock();
+                                       return evt;
+                                     }
                                      std::set<CefWindowHandle> browsers =
                                          g_browsers_;
                                      g_browsers_lock_.Unlock();
@@ -125,11 +152,7 @@ bool g_handling_send_event = false;
                                        NSView* wh =
                                            CAST_CEF_WINDOW_HANDLE_TO_NSVIEW(
                                                *it);
-                                       NSPoint relPos = [wh convertPoint:absPos
-                                                                fromView:nil];
-                                       if (evtWin == [wh window] &&
-                                           [wh mouse:relPos
-                                               inRect:[wh frame]]) {
+                                       if (IsMouseEventOverView(evt, wh)) {
                                          browser = wh;
                                          break;
                                        }
@@ -179,6 +202,11 @@ bool g_handling_send_event = false;
                                          return evt;
                                      }
                                    }];
+  [[NSNotificationCenter defaultCenter]
+      addObserver:[CefHandler class]
+         selector:@selector(displayDuringLiveResize:)
+             name:NSWindowDidResizeNotification
+           object:nil];
 }
 
 - (BOOL)isHandlingSendEvent {
@@ -221,22 +249,40 @@ bool g_handling_send_event = false;
 }
 
 + (void)shutdown {
+  if (g_shutting_down_)
+    return;
+  g_shutting_down_ = true;
+
   // Pump CefDoMessageLoopWork a few times before shutting down.
   for (int i = 0; i < 10; ++i)
     CefDoMessageLoopWork();
 
+  // Release the temporary AppKit window on the UI thread while CEF is loaded.
+  Context::GetInstance()->OnContextShutdown();
   CefShutdown();
   g_client_app_ = nullptr;
 
-  [NSEvent removeMonitor:g_mouse_monitor_];
+  if (g_mouse_monitor_) {
+    [NSEvent removeMonitor:g_mouse_monitor_];
+    g_mouse_monitor_ = nil;
+  }
+  [[NSNotificationCenter defaultCenter]
+      removeObserver:[CefHandler class]
+                name:NSWindowDidResizeNotification
+              object:nil];
 }
 
 + (void)doMessageLoopWork {
-  CefDoMessageLoopWork();
+  if (!g_shutting_down_)
+    CefDoMessageLoopWork();
 }
 
 + (void)setVisibility:(SetVisibilityParams*)params {
-  if (g_client_app_) {
+  // The browser may close before this asynchronous callback reaches AppKit.
+  g_browsers_lock_.Lock();
+  bool browser_exists = g_browsers_.count(params->handle_) > 0;
+  g_browsers_lock_.Unlock();
+  if (g_client_app_ && browser_exists) {
     NSView* wh = CAST_CEF_WINDOW_HANDLE_TO_NSVIEW(params->handle_);
     bool isHidden = [wh isHidden];
     if (isHidden == params->isVisible_) {
@@ -246,6 +292,39 @@ bool g_handling_send_event = false;
     }
   }
   [params release];
+}
+
++ (void)displayDuringLiveResize:(NSNotification*)notification {
+  ASSERT([NSThread isMainThread]);
+  NSWindow* window = [notification object];
+  if (g_shutting_down_ || g_displaying_awt_layer_ || ![window inLiveResize])
+    return;
+
+  bool has_browser = false;
+  g_browsers_lock_.Lock();
+  for (CefWindowHandle handle : g_browsers_) {
+    if ([CAST_CEF_WINDOW_HANDLE_TO_NSVIEW(handle) window] == window) {
+      has_browser = true;
+      break;
+    }
+  }
+  g_browsers_lock_.Unlock();
+  if (!has_browser)
+    return;
+
+  // Swing paints into the AWT content layer's intermediate buffer during
+  // resizing, but that buffer may not be presented until tracking ends.
+  // Display it here rather than queueing work behind the tracking loop.
+  // The display callback can reenter Java, so hold no browser registry lock.
+  g_displaying_awt_layer_ = true;
+  @try {
+    CALayer* layer = [[window contentView] layer];
+    [layer setNeedsDisplay];
+    [layer displayIfNeeded];
+    [CATransaction flush];
+  } @finally {
+    g_displaying_awt_layer_ = false;
+  }
 }
 
 @end  // implementation CefHandler
@@ -331,9 +410,7 @@ bool g_handling_send_event = false;
 
 - (void)addCefBrowser:(CefRefPtr<CefBrowser>)browser {
   cefBrowser = browser;
-  // Register for the start and end events of "liveResize" to avoid
-  // Java paint updates while someone is resizing the main window (e.g. by
-  // pulling with the mouse cursor)
+  // Track live resizing and refresh the Java clipping bounds when it ends.
   [[NSNotificationCenter defaultCenter]
       addObserver:self
          selector:@selector(windowWillStartLiveResize:)
@@ -448,11 +525,16 @@ bool CefInitializeOnMainThread(const CefMainArgs& args,
   return result;
 }
 
-void CefShutdownOnMainThread() {
-  // Block until done.
-  [[CefHandler class] performSelectorOnMainThread:@selector(shutdown)
-                                       withObject:nil
-                                    waitUntilDone:YES];
+void CefShutdownOnMainThread(JNIEnv* env, jobject app) {
+  // AppKit can be waiting for the EDT to answer an accessibility query.
+  // Return to the EDT while the AppKit shutdown is pending.
+  auto java_app = std::make_shared<ScopedJNIObjectGlobal>(env, app);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [[CefHandler class] shutdown];
+    ScopedJNIEnv callback_env;
+    JNI_CALL_VOID_METHOD(callback_env, java_app->get(),
+                         "handleNativeShutdownComplete", "()V");
+  });
 }
 
 void CefDoMessageLoopWorkOnMainThread() {
@@ -473,6 +555,29 @@ void SetVisibility(CefWindowHandle handle, bool isVisible) {
                                     waitUntilDone:NO];
 }
 
+void ClearBrowserFocus(CefWindowHandle handle) {
+  ASSERT([NSThread isMainThread]);
+  g_browsers_lock_.Lock();
+  bool browser_exists = g_browsers_.count(handle) > 0;
+  g_browsers_lock_.Unlock();
+  if (!browser_exists)
+    return;
+
+  NSView* view = CAST_CEF_WINDOW_HANDLE_TO_NSVIEW(handle);
+  // Native popups do not have an AWT parent to receive focus.
+  if (![[view superview] isKindOfClass:[CefBrowserContentView class]])
+    return;
+  NSWindow* window = [view window];
+  NSView* content_view = [window contentView];
+  NSResponder* responder = [window firstResponder];
+  // A delayed blur must not replace a responder now owned by another browser.
+  if (content_view && [view isDescendantOf:content_view] &&
+      [responder isKindOfClass:[NSView class]] &&
+      [(NSView*)responder isDescendantOf:view]) {
+    [window makeFirstResponder:content_view];
+  }
+}
+
 void UpdateView(CefWindowHandle handle,
                 CefRect contentRect,
                 CefRect browserRect) {
@@ -482,24 +587,22 @@ void UpdateView(CefWindowHandle handle,
           superview];
   browserRect.y = contentRect.height - browserRect.height - browserRect.y;
 
-  // Only update the view if nobody is currently resizing the main window.
-  // Otherwise the CefBrowser part may start flickering because there's a
-  // significant delay between the native window resize event and the java
-  // resize event
-  if (![browser isLiveResizing]) {
-    NSString* contentStr = [[NSString alloc]
-        initWithFormat:@"{{%d,%d},{%d,%d}", contentRect.x, contentRect.y,
-                       contentRect.width, contentRect.height];
-    NSString* browserStr = [[NSString alloc]
-        initWithFormat:@"{{%d,%d},{%d,%d}", browserRect.x, browserRect.y,
-                       browserRect.width, browserRect.height];
-    NSDictionary* dict = [[NSDictionary alloc]
-        initWithObjectsAndKeys:contentStr, @"content", browserStr, @"browser",
-                               nil];
-    [browser performSelectorOnMainThread:@selector(updateView:)
-                              withObject:dict
-                           waitUntilDone:NO];
-  }
+  NSString* contentStr = [[NSString alloc]
+      initWithFormat:@"{{%d,%d},{%d,%d}", contentRect.x, contentRect.y,
+                     contentRect.width, contentRect.height];
+  NSString* browserStr = [[NSString alloc]
+      initWithFormat:@"{{%d,%d},{%d,%d}", browserRect.x, browserRect.y,
+                     browserRect.width, browserRect.height];
+  NSDictionary* dict =
+      [[NSDictionary alloc] initWithObjectsAndKeys:contentStr, @"content",
+                                                   browserStr, @"browser", nil];
+  // Apply Java bounds updates while AppKit is tracking a live resize.
+  [browser
+      performSelector:@selector(updateView:)
+             onThread:[NSThread mainThread]
+           withObject:dict
+        waitUntilDone:NO
+                modes:@[ NSDefaultRunLoopMode, NSEventTrackingRunLoopMode ]];
 }
 
 }  // namespace util_mac
@@ -510,9 +613,13 @@ void AddCefBrowser(CefRefPtr<CefBrowser> browser) {
   if (!browser.get())
     return;
   CefWindowHandle handle = browser->GetHost()->GetWindowHandle();
+  if (!handle)
+    return;
+  ASSERT([NSThread isMainThread]);
   g_browsers_lock_.Lock();
   g_browsers_.insert(handle);
   g_browsers_lock_.Unlock();
+  [NSApplication installJcefMouseMonitor];
   CefBrowserContentView* browserImpl =
       (CefBrowserContentView*)[CAST_CEF_WINDOW_HANDLE_TO_NSVIEW(handle)
           superview];

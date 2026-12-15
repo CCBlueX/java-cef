@@ -4,6 +4,8 @@
 
 #include "CefBrowser_N.h"
 
+#include <limits>
+
 #include "include/base/cef_callback.h"
 #include "include/cef_browser.h"
 #include "include/cef_parser.h"
@@ -12,10 +14,12 @@
 
 #include "browser_process_handler.h"
 #include "client_handler.h"
+#include "context.h"
 #include "critical_wait.h"
 #include "devtools_message_observer.h"
 #include "int_callback.h"
 #include "jni_util.h"
+#include "keyboard_event_utils.h"
 #include "life_span_handler.h"
 #include "pdf_print_callback.h"
 #include "render_handler.h"
@@ -25,14 +29,14 @@
 #include "window_handler.h"
 
 #if defined(OS_LINUX)
-#define XK_3270  // for XK_3270_BackTab
-#include <X11/XF86keysym.h>
-#include <X11/keysym.h>
+#include <map>
 #include <memory>
+#include <mutex>
+
+#include "util.h"
 #endif
 
 #if defined(OS_MACOSX)
-#include <Carbon/Carbon.h>
 #include "util_mac.h"
 #endif
 
@@ -1072,6 +1076,15 @@ void create(std::shared_ptr<JNIObjectsForCreate> objs,
             jboolean osr,
             jboolean transparent) {
   ScopedJNIEnv env;
+  // Multiple creation requests can queue before Java receives the asynchronous
+  // notification. Recheck on the UI thread before creating another browser.
+  ScopedJNIClass browser_class(env, "org/cef/browser/CefBrowser_N");
+  int is_pending = 0;
+  if (!GetJNIFieldBoolean(env, browser_class, objs->jbrowser, "isPending_",
+                          &is_pending) ||
+      is_pending) {
+    return;
+  }
   CefRefPtr<ClientHandler> clientHandler = GetCefFromJNIObject<ClientHandler>(
       env, objs->jclientHandler, "CefClientHandler");
   if (!clientHandler.get())
@@ -1108,8 +1121,9 @@ void create(std::shared_ptr<JNIObjectsForCreate> objs,
   windowInfo.SetAsWindowless((CefWindowHandle)windowHandle);
 
   if (transparent == JNI_FALSE) {
-    // Specify an opaque background color (white) to disable transparency.
-    settings.background_color = CefColorSetARGB(255, 255, 255, 255);
+    // Preserve explicit opacity while honoring the configured global color.
+    settings.background_color =
+        Context::GetInstance()->GetOpaqueBackgroundColor();
   }
 
   ScopedJNIClass cefBrowserSettings(env, "org/cef/CefBrowserSettings");
@@ -1118,9 +1132,11 @@ void create(std::shared_ptr<JNIObjectsForCreate> objs,
     GetJNIFieldInt(env, cefBrowserSettings, objs->jbrowserSettings,
                    "windowless_frame_rate", &settings.windowless_frame_rate);
     GetJNIFieldBoolean(env, cefBrowserSettings, objs->jbrowserSettings,
-                       "shared_texture_enabled", &windowInfo.shared_texture_enabled);
+                       "shared_texture_enabled",
+                       &windowInfo.shared_texture_enabled);
     GetJNIFieldBoolean(env, cefBrowserSettings, objs->jbrowserSettings,
-                       "external_begin_frame_enabled", &windowInfo.external_begin_frame_enabled);
+                       "external_begin_frame_enabled",
+                       &windowInfo.external_begin_frame_enabled);
   }
 
   CefRefPtr<CefBrowser> browserObj;
@@ -1626,6 +1642,75 @@ Java_org_cef_browser_CefBrowser_1N_N_1SetFocus(JNIEnv* env,
                                                jobject obj,
                                                jboolean enable) {
   CefRefPtr<CefBrowser> browser = JNI_GET_BROWSER_OR_RETURN(env, obj);
+#if defined(OS_WIN)
+  if (enable == JNI_FALSE && !browser->GetHost()->IsWindowRenderingDisabled()) {
+    auto clear_focus = base::BindOnce(
+        [](CefRefPtr<CefBrowser> browser) {
+          // CEF's windowed Windows delegate ignores SetFocus(false). Release
+          // native focus only if this browser still owns it, so a delayed blur
+          // cannot clear another browser's focus.
+          const HWND window = browser->GetHost()->GetWindowHandle();
+          const HWND focused = ::GetFocus();
+          if (window && focused &&
+              (window == focused || ::IsChild(window, focused))) {
+            ::SetFocus(nullptr);
+          }
+        },
+        browser);
+    if (CefCurrentlyOn(TID_UI)) {
+      std::move(clear_focus).Run();
+    } else {
+      CefPostTask(TID_UI, std::move(clear_focus));
+    }
+    return;
+  }
+#endif
+#if defined(OS_LINUX)
+  if (!browser->GetHost()->IsWindowRenderingDisabled()) {
+    // AWT can request focus and blur in one message loop pass. CEF's X focus
+    // request is not flushed until the pass ends, so a blur applied
+    // immediately would be overtaken by it. Apply only the latest request.
+    const unsigned generation = NextFocusGeneration(browser->GetIdentifier());
+    CefPostTask(TID_UI, base::BindOnce(
+                            [](CefRefPtr<CefBrowser> browser, bool enable,
+                               unsigned generation) {
+                              if (!IsLatestFocusGeneration(
+                                      browser->GetIdentifier(), generation)) {
+                                return;
+                              }
+                              if (enable) {
+                                browser->GetHost()->SetFocus(true);
+                              } else {
+                                // CEF's windowed Linux delegate ignores
+                                // SetFocus(false).
+                                util::ClearBrowserFocus(
+                                    browser->GetHost()->GetWindowHandle());
+                              }
+                            },
+                            browser, enable != JNI_FALSE, generation));
+    return;
+  }
+#endif
+#if defined(OS_MACOSX)
+  if (enable == JNI_FALSE && !browser->GetHost()->IsWindowRenderingDisabled()) {
+    auto clear_focus = base::BindOnce(
+        [](CefRefPtr<CefBrowser> browser) {
+          // CEF deactivates the view without relinquishing AppKit first
+          // responder, so native keys can still reach it after Swing takes
+          // focus. Do both together, ordered with other browser UI focus
+          // requests.
+          browser->GetHost()->SetFocus(false);
+          util_mac::ClearBrowserFocus(browser->GetHost()->GetWindowHandle());
+        },
+        browser);
+    if (CefCurrentlyOn(TID_UI)) {
+      std::move(clear_focus).Run();
+    } else {
+      CefPostTask(TID_UI, std::move(clear_focus));
+    }
+    return;
+  }
+#endif
   browser->GetHost()->SetFocus(enable != JNI_FALSE);
 }
 
@@ -2330,7 +2415,7 @@ Java_org_cef_browser_CefBrowser_1N_N_1SetWindowlessFrameRate(JNIEnv* env,
 
 JNIEXPORT void JNICALL
 Java_org_cef_browser_CefBrowser_1N_N_1SendExternalBeginFrame(JNIEnv* env,
-                                                              jobject jbrowser) {
+                                                             jobject jbrowser) {
   CefRefPtr<CefBrowser> browser = JNI_GET_BROWSER_OR_RETURN(env, jbrowser);
   CefRefPtr<CefBrowserHost> host = browser->GetHost();
   host->SendExternalBeginFrame();

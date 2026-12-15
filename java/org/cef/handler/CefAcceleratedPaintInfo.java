@@ -7,6 +7,9 @@ package org.cef.handler;
 /**
  * Base structure representing accelerated paint info. Platform-specific
  * details are provided by subclasses.
+ * Native handles and file descriptors are borrowed from CEF and valid only
+ * during the accelerated-paint callback. Cloning copies metadata and does not
+ * retain the native resources or extend their lifetime.
  */
 public class CefAcceleratedPaintInfo implements Cloneable {
     /**
@@ -28,6 +31,7 @@ public class CefAcceleratedPaintInfo implements Cloneable {
         this.height = height;
     }
 
+    /** Copies metadata without retaining borrowed native resources. */
     @Override
     public CefAcceleratedPaintInfo clone() {
         return new CefAcceleratedPaintInfo(format, width, height);

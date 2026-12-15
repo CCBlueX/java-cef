@@ -10,9 +10,9 @@ The following components are required. JCEF will not function without them.
 * Java archives.
     jcef.jar
     gluegen-rt.jar
-    gluegen-rt-natives-windows-amd64.jar
+    gluegen-rt-natives-$JOGAMP_PLATFORM$.jar
     jogl-all.jar
-    jogl-all-natives-windows-amd64.jar
+    jogl-all-natives-$JOGAMP_PLATFORM$.jar
 
 * CEF JNI library.
     jcef.dll
@@ -27,8 +27,7 @@ The following components are required. JCEF will not function without them.
   * icudtl.dat
 
 * V8 snapshot data.
-  * natives_blob.bin
-  * snapshot_blob.bin
+  * v8_context_snapshot.bin
 
 Optional components:
 
@@ -69,9 +68,7 @@ run but any related functionality may become broken or disabled.
     Tools. Without this file Chrome Developer Tools will not function.
 
 * Angle and Direct3D support.
-  * d3dcompiler_43.dll (required for Windows XP)
-  * d3dcompiler_47.dll (required for Windows Vista and newer)
-  * libEGL.dll
-  * libGLESv2.dll
+  * d3dcompiler_47.dll
+  * dxcompiler.dll
   Without these files HTML5 accelerated content like 2D canvas, 3D CSS and WebGL
   will not function.

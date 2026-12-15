@@ -4,7 +4,10 @@
 # that can be found in the LICENSE file.
 
 if [ -z "$1" ]; then
-  echo "ERROR: Please specify a target platform: linux32, linux64 or macosx64"
+  echo "ERROR: Please specify a target platform: linux64, linuxarm64, linuxarm or macosx64"
+elif [ "$1" != "linux64" ] && [ "$1" != "linuxarm64" ] && [ "$1" != "linuxarm" ] && [ "$1" != "macosx64" ]; then
+  echo "ERROR: Unsupported target platform: $1"
+  exit 1
 else
   DIR="$( cd "$( dirname "$0" )" && pwd )"
   "${DIR}"/make_jni_header.sh $1 org.cef.CefApp
@@ -12,6 +15,8 @@ else
   "${DIR}"/make_jni_header.sh $1 org.cef.browser.CefFrame_N
   "${DIR}"/make_jni_header.sh $1 org.cef.browser.CefMessageRouter_N
   "${DIR}"/make_jni_header.sh $1 org.cef.browser.CefRequestContext_N
+  "${DIR}"/make_jni_header.sh $1 org.cef.browser.CefSharedTexture_N
+  "${DIR}"/make_jni_header.sh $1 org.cef.handler.CefMacOsIOSurface
   "${DIR}"/make_jni_header.sh $1 org.cef.callback.CefAuthCallback_N
   "${DIR}"/make_jni_header.sh $1 org.cef.callback.CefBeforeDownloadCallback_N
   "${DIR}"/make_jni_header.sh $1 org.cef.callback.CefCommandLine_N
