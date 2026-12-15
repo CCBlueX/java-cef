@@ -32,9 +32,7 @@
 #define XK_3270  // for XK_3270_BackTab
 #include <X11/XF86keysym.h>
 #include <X11/keysym.h>
-#include <map>
 #include <memory>
-#include <mutex>
 
 #include "util.h"
 #endif
@@ -1666,32 +1664,6 @@ Java_org_cef_browser_CefBrowser_1N_N_1SetFocus(JNIEnv* env,
     } else {
       CefPostTask(TID_UI, std::move(clear_focus));
     }
-    return;
-  }
-#endif
-#if defined(OS_LINUX)
-  if (!browser->GetHost()->IsWindowRenderingDisabled()) {
-    // AWT can request focus and blur in one message loop pass. CEF's X focus
-    // request is not flushed until the pass ends, so a blur applied
-    // immediately would be overtaken by it. Apply only the latest request.
-    const unsigned generation = NextFocusGeneration(browser->GetIdentifier());
-    CefPostTask(TID_UI, base::BindOnce(
-                            [](CefRefPtr<CefBrowser> browser, bool enable,
-                               unsigned generation) {
-                              if (!IsLatestFocusGeneration(
-                                      browser->GetIdentifier(), generation)) {
-                                return;
-                              }
-                              if (enable) {
-                                browser->GetHost()->SetFocus(true);
-                              } else {
-                                // CEF's windowed Linux delegate ignores
-                                // SetFocus(false).
-                                util::ClearBrowserFocus(
-                                    browser->GetHost()->GetWindowHandle());
-                              }
-                            },
-                            browser, enable != JNI_FALSE, generation));
     return;
   }
 #endif
