@@ -21,7 +21,8 @@ public class CefBrowserSettings {
     public int windowless_frame_rate = 0;
 
     /**
-     * Set to true to enable shared texture rendering. When enabled, the browser
+     * Set to true to enable shared texture rendering for a windowless browser.
+     * When enabled, the browser
      * will render to a shared texture that can be accessed by the host application
      * for hardware-accelerated compositing. This is supported on Windows via D3D11,
      * macOS via Metal/OpenGL, and Linux via native buffers.

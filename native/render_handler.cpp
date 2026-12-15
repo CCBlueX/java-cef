@@ -73,7 +73,8 @@ bool GetJNIScreenInfo(JNIEnv* env, jobject jScreenInfo, CefScreenInfo& dest) {
     return false;
   }
 
-  ScopedJNIObjectLocal obj(env, jScreenInfo);
+  // |jScreenInfo| is owned by the caller.
+  jobject obj = jScreenInfo;
   if (!obj) {
     return false;
   }
@@ -300,6 +301,14 @@ void RenderHandler::OnAcceleratedPaint(CefRefPtr<CefBrowser> browser,
   if (!jpaintInfo)
     return;
 
+  // The texture is in pixels and popups have their own size, so the view rect
+  // only serves as a fallback.
+  CefSize size(info.extra.coded_size.width, info.extra.coded_size.height);
+  if (size.IsEmpty()) {
+    CefRect viewRect;
+    GetViewRect(browser, viewRect);
+    size.Set(viewRect.width, viewRect.height);
+  }
   // Set the fields of the paint info object
 #if defined(OS_WIN)
   SetJNIFieldLong(env, cls, jpaintInfo, "shared_texture_handle",
@@ -309,10 +318,8 @@ void RenderHandler::OnAcceleratedPaint(CefRefPtr<CefBrowser> browser,
                   reinterpret_cast<jlong>(info.shared_texture_io_surface));
 #endif
   SetJNIFieldInt(env, cls, jpaintInfo, "format", info.format);
-  // After a resize the view rect is already new while the pooled texture keeps
-  // the old size for a few frames, so describe the texture by its own size.
-  SetJNIFieldInt(env, cls, jpaintInfo, "width", info.extra.coded_size.width);
-  SetJNIFieldInt(env, cls, jpaintInfo, "height", info.extra.coded_size.height);
+  SetJNIFieldInt(env, cls, jpaintInfo, "width", size.width);
+  SetJNIFieldInt(env, cls, jpaintInfo, "height", size.height);
 
 #if defined(OS_LINUX)
   SetJNIFieldInt(env, cls, jpaintInfo, "plane_count", info.plane_count);
@@ -335,8 +342,10 @@ void RenderHandler::OnAcceleratedPaint(CefRefPtr<CefBrowser> browser,
 
     jclass paintInfoClass = cls.get();
     jfieldID fdsField = env->GetFieldID(paintInfoClass, "plane_fds", "[I");
-    jfieldID stridesField = env->GetFieldID(paintInfoClass, "plane_strides", "[I");
-    jfieldID offsetsField = env->GetFieldID(paintInfoClass, "plane_offsets", "[J");
+    jfieldID stridesField =
+        env->GetFieldID(paintInfoClass, "plane_strides", "[I");
+    jfieldID offsetsField =
+        env->GetFieldID(paintInfoClass, "plane_offsets", "[J");
     jfieldID sizesField = env->GetFieldID(paintInfoClass, "plane_sizes", "[J");
 
     if (fdsField && stridesField && offsetsField && sizesField) {

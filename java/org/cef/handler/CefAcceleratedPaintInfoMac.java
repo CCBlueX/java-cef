@@ -15,7 +15,8 @@ public class CefAcceleratedPaintInfoMac extends CefAcceleratedPaintInfo {
 
     public CefAcceleratedPaintInfoMac() {}
 
-    public CefAcceleratedPaintInfoMac(long shared_texture_io_surface, int format, int width, int height) {
+    public CefAcceleratedPaintInfoMac(
+            long shared_texture_io_surface, int format, int width, int height) {
         super(format, width, height);
         this.shared_texture_io_surface = shared_texture_io_surface;
     }

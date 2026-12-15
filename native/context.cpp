@@ -14,12 +14,62 @@
 #endif
 
 #if defined(OS_LINUX)
+#include <dlfcn.h>
 #include <glib.h>
 #endif
 
 namespace {
 
 Context* g_context = nullptr;
+
+#if defined(OS_LINUX)
+// Dispatch pending sources on the calling thread's thread-default GLib context.
+// Used only with the external message pump (windowless rendering enabled).
+//
+// This workaround exists because JCEF uses CEF in an unsupported way. CEF
+// requires CefDoMessageLoopWork() to be called on the main application thread,
+// but JCEF calls it on the Java UI thread (the AWT event dispatch thread),
+// which Java owns and which is never the process main thread. On the main
+// thread, Chromium uses the global default GLib context, which the
+// application's own loop iterates, and none of this is needed.
+//
+// Because the Java UI thread is not the main thread, Chromium's
+// MessagePumpGlib creates its own GLib context and pushes it as this thread's
+// thread-default. Chromium's X11 event watcher and file descriptor watches
+// attach to that context. CEF's external pump overrides MessagePumpGlib::Run()
+// and never iterates it, so X events such as ConfigureNotify and
+// WM_DELETE_WINDOW never reach CEF: windowed browsers don't resize and never
+// finish closing.
+//
+// Iterating the context outside Run() is safe because MessagePumpGlib's own
+// work source is inert while its run state is null: HandleCheck() returns
+// false, so HandleDispatch() never runs. Only the other attached sources are
+// dispatched. Chromium doesn't guarantee this behavior, so re-check it when
+// updating CEF.
+//
+// GLib is resolved at runtime because libcef already loads it and libjcef does
+// not link against it.
+void DispatchThreadDefaultGlibContext() {
+  using GetContextFunc = void* (*)();
+  using IterationFunc = int (*)(void*, int);
+  static const auto get_thread_default = reinterpret_cast<GetContextFunc>(
+      dlsym(RTLD_DEFAULT, "g_main_context_get_thread_default"));
+  static const auto iteration = reinterpret_cast<IterationFunc>(
+      dlsym(RTLD_DEFAULT, "g_main_context_iteration"));
+  if (!get_thread_default || !iteration)
+    return;
+
+  // No thread-default context means the pump uses the global default context
+  // (main-thread case). Don't iterate that here; it may be owned by GTK.
+  void* context = get_thread_default();
+  if (!context)
+    return;
+
+  // Bound the work so a continuously ready source can't starve Java.
+  for (int i = 0; i < 100 && iteration(context, /*may_block=*/0); ++i) {
+  }
+}
+#endif  // defined(OS_LINUX)
 
 CefSettings GetJNISettings(JNIEnv* env, jobject obj) {
   CefString tmp;
@@ -63,6 +113,11 @@ CefSettings GetJNISettings(JNIEnv* env, jobject obj) {
   if (GetJNIFieldString(env, cls, obj, "user_agent_product", &tmp) &&
       !tmp.empty()) {
     CefString(&settings.user_agent_product) = tmp;
+    tmp.clear();
+  }
+  if (GetJNIFieldString(env, cls, obj, "accept_language_list", &tmp) &&
+      !tmp.empty()) {
+    CefString(&settings.accept_language_list) = tmp;
     tmp.clear();
   }
   if (GetJNIFieldString(env, cls, obj, "locale", &tmp) && !tmp.empty()) {
@@ -203,6 +258,8 @@ bool Context::Initialize(JNIEnv* env,
 #endif
 
   CefSettings settings = GetJNISettings(env, jsettings);
+  if (CefColorGetA(settings.background_color) == 255)
+    opaque_background_color_ = settings.background_color;
 
   // Sandbox is not supported because:
   // - Use of a separate sub-process executable on Windows.
@@ -259,6 +316,13 @@ void Context::OnContextInitialized() {
   temp_window_.reset(new TempWindow());
 }
 
+#if defined(OS_MACOSX)
+void Context::OnContextShutdown() {
+  REQUIRE_UI_THREAD();
+  temp_window_.reset(nullptr);
+}
+#endif
+
 void Context::DoMessageLoopWork() {
   DCHECK(thread_checker_.CalledOnValidThread());
 
@@ -266,6 +330,9 @@ void Context::DoMessageLoopWork() {
   util_mac::CefDoMessageLoopWorkOnMainThread();
 #else
   CefDoMessageLoopWork();
+#if defined(OS_LINUX)
+  DispatchThreadDefaultGlibContext();
+#endif
 #endif
 
 #if defined(OS_LINUX)
@@ -280,7 +347,7 @@ void Context::DoMessageLoopWork() {
 #endif
 }
 
-void Context::Shutdown() {
+void Context::Shutdown(JNIEnv* env, jobject app) {
   DCHECK(thread_checker_.CalledOnValidThread());
 
   // Clear scheme handler factories on shutdown to avoid refcount DCHECK.
@@ -288,7 +355,7 @@ void Context::Shutdown() {
 
   ClientApp::eraseTempFiles();
 #if defined(OS_MACOSX)
-  util_mac::CefShutdownOnMainThread();
+  util_mac::CefShutdownOnMainThread(env, app);
 #else
   // Pump CefDoMessageLoopWork a few times before shutting down.
   if (external_message_pump_) {

@@ -15,7 +15,8 @@ public class CefAcceleratedPaintInfoWin extends CefAcceleratedPaintInfo {
 
     public CefAcceleratedPaintInfoWin() {}
 
-    public CefAcceleratedPaintInfoWin(long shared_texture_handle, int format, int width, int height) {
+    public CefAcceleratedPaintInfoWin(
+            long shared_texture_handle, int format, int width, int height) {
         super(format, width, height);
         this.shared_texture_handle = shared_texture_handle;
     }

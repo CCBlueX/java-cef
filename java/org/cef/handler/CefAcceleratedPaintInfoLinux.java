@@ -45,12 +45,14 @@ public class CefAcceleratedPaintInfoLinux extends CefAcceleratedPaintInfo {
     }
 
     public boolean hasDmaBufPlanes() {
-        return plane_count > 0 && plane_fds != null && plane_strides != null && plane_offsets != null;
+        return plane_count > 0 && plane_fds != null && plane_strides != null
+                && plane_offsets != null;
     }
 
     @Override
     public CefAcceleratedPaintInfoLinux clone() {
-        CefAcceleratedPaintInfoLinux clone = new CefAcceleratedPaintInfoLinux(format, width, height);
+        CefAcceleratedPaintInfoLinux clone =
+                new CefAcceleratedPaintInfoLinux(format, width, height);
         clone.plane_count = plane_count;
         clone.modifier = modifier;
         clone.plane_fds = plane_fds != null ? plane_fds.clone() : null;

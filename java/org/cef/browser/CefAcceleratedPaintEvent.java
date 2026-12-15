@@ -6,8 +6,9 @@ package org.cef.browser;
 
 import org.cef.handler.CefAcceleratedPaintInfo;
 
-import java.awt.*;
+import java.awt.Rectangle;
 
+/** Accelerated frame metadata; native resources expire when the callback returns. */
 public class CefAcceleratedPaintEvent {
     private final CefBrowser browser;
     private final boolean popup;

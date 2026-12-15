@@ -60,7 +60,9 @@ public class CefSettings {
         private ColorType() {}
 
         public ColorType(int alpha, int red, int green, int blue) {
-            color_value = (alpha << 24) | (red << 16) | (green << 8) | (blue << 0);
+            // Keep the unsigned ARGB value when the high alpha bit is set.
+            color_value = ((long) alpha << 24 | (long) red << 16 | (long) green << 8 | blue)
+                    & 0xFFFFFFFFL;
         }
 
         public long getColor() {
@@ -165,6 +167,13 @@ public class CefSettings {
     public String user_agent_product = null;
 
     /**
+     * Comma-delimited ordered language codes without whitespace, used for the
+     * Accept-Language header and navigator.language. Individual request contexts
+     * can override this value. Null or empty uses CEF defaults.
+     */
+    public String accept_language_list = null;
+
+    /**
      * The locale string that will be passed to Blink. If empty the default
      * locale of "en-US" will be used. This value is ignored on Linux where locale
      * is determined using environment variable parsing with the precedence order:
@@ -248,10 +257,10 @@ public class CefSettings {
     public int uncaught_exception_stack_size = 0;
 
     /**
-     * Opaque background color used for accelerated content. By default the
-     * background color will be white. Only the RGB compontents of the specified
-     * value will be used. The alpha component must greater than 0 to enable use
-     * of the background color but will be otherwise ignored.
+     * Background used before a document is loaded and when it specifies no color.
+     * Alpha must be fully opaque (255) or transparent (0). Opaque browsers use
+     * the configured opaque RGB, or white when none is supplied. Explicitly
+     * transparent off-screen browsers retain transparent painting.
      */
     public ColorType background_color = null;
 
@@ -284,6 +293,7 @@ public class CefSettings {
         tmp.persist_session_cookies = persist_session_cookies;
         tmp.user_agent = user_agent;
         tmp.user_agent_product = user_agent_product;
+        tmp.accept_language_list = accept_language_list;
         tmp.locale = locale;
         tmp.log_file = log_file;
         tmp.log_severity = log_severity;

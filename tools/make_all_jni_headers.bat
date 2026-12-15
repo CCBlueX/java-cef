@@ -7,7 +7,7 @@ set RETURNCODE=
 setlocal
 
 if "%1" == "" (
-echo ERROR: Please specify a target platform: win32 or win64
+echo ERROR: Please specify a target platform: win32, win64 or winarm64
 set ERRORLEVEL=1
 goto end
 )
@@ -20,6 +20,8 @@ call make_jni_header.bat %1 org.cef.browser.CefBrowser_N
 call make_jni_header.bat %1 org.cef.browser.CefFrame_N
 call make_jni_header.bat %1 org.cef.browser.CefMessageRouter_N
 call make_jni_header.bat %1 org.cef.browser.CefRequestContext_N
+call make_jni_header.bat %1 org.cef.browser.CefSharedTexture_N
+call make_jni_header.bat %1 org.cef.handler.CefMacOsIOSurface
 call make_jni_header.bat %1 org.cef.callback.CefAuthCallback_N
 call make_jni_header.bat %1 org.cef.callback.CefBeforeDownloadCallback_N
 call make_jni_header.bat %1 org.cef.callback.CefCommandLine_N
