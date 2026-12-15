@@ -145,7 +145,7 @@ long MapScanCodeSdl(int sdl_scancode, int sdl_keycode) {
     case 40:  // SDL_SCANCODE_RETURN
       return 28;
     case 88:  // SDL_SCANCODE_KP_ENTER
-      return 28;
+      return 0xE01C;
     case 41:  // SDL_SCANCODE_ESCAPE
       return 1;
     case 58:  // SDL_SCANCODE_F1
@@ -243,7 +243,7 @@ long MapScanCodeSdl(int sdl_scancode, int sdl_keycode) {
     case 83:  // SDL_SCANCODE_NUMLOCKCLEAR
       return 69;
     case 84:  // SDL_SCANCODE_KP_DIVIDE
-      return 53;
+      return 0xE035;
     case 85:  // SDL_SCANCODE_KP_MULTIPLY
       return 55;
     case 86:  // SDL_SCANCODE_KP_MINUS
@@ -993,6 +993,45 @@ long KeypadKeySym(jlong sdl_scancode) {
   }
 }
 
+int KeypadX11KeyCode(jlong sdl_scancode) {
+  switch (static_cast<int>(sdl_scancode)) {
+    case 84:
+      return 106;
+    case 85:
+      return 63;
+    case 86:
+      return 82;
+    case 87:
+      return 86;
+    case 88:
+      return 104;
+    case 89:
+      return 87;
+    case 90:
+      return 88;
+    case 91:
+      return 89;
+    case 92:
+      return 83;
+    case 93:
+      return 84;
+    case 94:
+      return 85;
+    case 95:
+      return 79;
+    case 96:
+      return 80;
+    case 97:
+      return 81;
+    case 98:
+      return 90;
+    case 99:
+      return 91;
+    default:
+      return 0;
+  }
+}
+
 #endif  // defined(OS_LINUX)
 
 #if defined(OS_MACOSX)
@@ -1192,6 +1231,45 @@ long KeypadMacKeyCode(jlong sdl_scancode) {
       return kVK_ANSI_KeypadDecimal;
     default:
       return -1;
+  }
+}
+
+char16_t KeypadMacChar(jlong sdl_scancode) {
+  switch (static_cast<int>(sdl_scancode)) {
+    case 84:
+      return '/';
+    case 85:
+      return '*';
+    case 86:
+      return '-';
+    case 87:
+      return '+';
+    case 88:
+      return kReturnCharCode;
+    case 89:
+      return '1';
+    case 90:
+      return '2';
+    case 91:
+      return '3';
+    case 92:
+      return '4';
+    case 93:
+      return '5';
+    case 94:
+      return '6';
+    case 95:
+      return '7';
+    case 96:
+      return '8';
+    case 97:
+      return '9';
+    case 98:
+      return '0';
+    case 99:
+      return '.';
+    default:
+      return 0;
   }
 }
 #endif  // defined(OS_MACOSX)
@@ -1991,19 +2069,22 @@ Java_org_cef_browser_CefBrowser_1N_N_1SendKeyEvent(JNIEnv* env,
   jlong sdl_scancode = 0;
   GetJNIFieldLong(env, objClass, key_event, "scancode", &sdl_scancode);
 
+  if (IsKeypadKeyCode(key_code, sdl_scancode))
+    cef_event.modifiers |= EVENTFLAG_IS_KEY_PAD;
+
 #if defined(OS_WIN)
   long win_scancode = MapScanCodeSdl(static_cast<int>(sdl_scancode), key_code);
   BYTE VkCode = IsKeypadKeyCode(key_code, sdl_scancode)
                     ? KeypadVirtualKeyCode(sdl_scancode)
                     : LOBYTE(MapVirtualKey(win_scancode, MAPVK_VSC_TO_VK));
-  cef_event.native_key_code = (win_scancode << 16) |  // key scan code
-                              1;                       // key repeat count
+  cef_event.native_key_code = ((win_scancode & 0xFF) << 16) |
+                              ((win_scancode & 0xFF00) == 0xE000 ? (1 << 24) : 0) |
+                              1;
 #elif defined(OS_LINUX) || defined(OS_MACOSX)
   JNI_STATIC_DEFINE_INT(env, cls, SDLK_BACKSPACE);
   JNI_STATIC_DEFINE_INT(env, cls, SDLK_DELETE);
   JNI_STATIC_DEFINE_INT(env, cls, SDLK_DOWN);
   JNI_STATIC_DEFINE_INT(env, cls, SDLK_RETURN);
-  JNI_STATIC_DEFINE_INT(env, cls, SDLK_KP_ENTER);
   JNI_STATIC_DEFINE_INT(env, cls, SDLK_ESCAPE);
   JNI_STATIC_DEFINE_INT(env, cls, SDLK_LEFT);
   JNI_STATIC_DEFINE_INT(env, cls, SDLK_RIGHT);
@@ -2011,66 +2092,69 @@ Java_org_cef_browser_CefBrowser_1N_N_1SendKeyEvent(JNIEnv* env,
   JNI_STATIC_DEFINE_INT(env, cls, SDLK_UP);
 
 #if defined(OS_LINUX)
+  long xkeysym = 0;
   switch (static_cast<int>(sdl_scancode)) {
   case 225:  // SDL_SCANCODE_LSHIFT
-    cef_event.native_key_code = XK_Shift_L;
+    xkeysym = XK_Shift_L;
     break;
   case 229:  // SDL_SCANCODE_RSHIFT
-    cef_event.native_key_code = XK_Shift_R;
+    xkeysym = XK_Shift_R;
     break;
   case 224:  // SDL_SCANCODE_LCTRL
-    cef_event.native_key_code = XK_Control_L;
+    xkeysym = XK_Control_L;
     break;
   case 228:  // SDL_SCANCODE_RCTRL
-    cef_event.native_key_code = XK_Control_R;
+    xkeysym = XK_Control_R;
     break;
   case 226:  // SDL_SCANCODE_LALT
-    cef_event.native_key_code = XK_Alt_L;
+    xkeysym = XK_Alt_L;
     break;
   case 230:  // SDL_SCANCODE_RALT
-    cef_event.native_key_code = XK_Alt_R;
+    xkeysym = XK_Alt_R;
     break;
   case 227:  // SDL_SCANCODE_LGUI
-    cef_event.native_key_code = XK_Super_L;
+    xkeysym = XK_Super_L;
     break;
   case 231:  // SDL_SCANCODE_RGUI
-    cef_event.native_key_code = XK_Super_R;
+    xkeysym = XK_Super_R;
     break;
   default:
-    cef_event.native_key_code = 0;
+    xkeysym = 0;
     break;
   }
 
-  if (cef_event.native_key_code == 0) {
+  if (xkeysym == 0) {
     if (key_code == JNI_STATIC(SDLK_BACKSPACE))
-      cef_event.native_key_code = XK_BackSpace;
+      xkeysym = XK_BackSpace;
     else if (key_code == JNI_STATIC(SDLK_DELETE))
-      cef_event.native_key_code = XK_Delete;
+      xkeysym = XK_Delete;
     else if (key_code == JNI_STATIC(SDLK_DOWN))
-      cef_event.native_key_code = XK_Down;
-    else if (key_code == JNI_STATIC(SDLK_RETURN) ||
-             key_code == JNI_STATIC(SDLK_KP_ENTER))
-      cef_event.native_key_code = XK_Return;
+      xkeysym = XK_Down;
+    else if (key_code == JNI_STATIC(SDLK_RETURN))
+      xkeysym = XK_Return;
     else if (key_code == JNI_STATIC(SDLK_ESCAPE))
-      cef_event.native_key_code = XK_Escape;
+      xkeysym = XK_Escape;
     else if (key_code == JNI_STATIC(SDLK_LEFT))
-      cef_event.native_key_code = XK_Left;
+      xkeysym = XK_Left;
     else if (key_code == JNI_STATIC(SDLK_RIGHT))
-      cef_event.native_key_code = XK_Right;
+      xkeysym = XK_Right;
     else if (key_code == JNI_STATIC(SDLK_TAB))
-      cef_event.native_key_code = XK_Tab;
+      xkeysym = XK_Tab;
     else if (key_code == JNI_STATIC(SDLK_UP))
-      cef_event.native_key_code = XK_Up;
+      xkeysym = XK_Up;
     else if (IsKeypadKeyCode(key_code, sdl_scancode))
-      cef_event.native_key_code = KeypadKeySym(sdl_scancode);
+      xkeysym = KeypadKeySym(sdl_scancode);
     else
-      cef_event.native_key_code = key_char;
+      xkeysym = key_char;
   }
 
-  KeyboardCode windows_key_code =
-      KeyboardCodeFromXKeysym(cef_event.native_key_code);
+  KeyboardCode windows_key_code = KeyboardCodeFromXKeysym(xkeysym);
   cef_event.windows_key_code =
       GetWindowsKeyCodeWithoutLocation(windows_key_code);
+  int x11_keycode = IsKeypadKeyCode(key_code, sdl_scancode)
+                        ? KeypadX11KeyCode(sdl_scancode)
+                        : 0;
+  cef_event.native_key_code = x11_keycode != 0 ? x11_keycode : xkeysym;
 
   if (cef_event.modifiers & EVENTFLAG_ALT_DOWN)
     cef_event.is_system_key = true;
@@ -2080,7 +2164,7 @@ Java_org_cef_browser_CefBrowser_1N_N_1SendKeyEvent(JNIEnv* env,
     // is apparently just how webkit handles it and what it expects.
     cef_event.unmodified_character = '\r';
   } else {
-    cef_event.unmodified_character = cef_event.native_key_code;
+    cef_event.unmodified_character = xkeysym;
   }
 
   // If ctrl key is pressed down, then control character shall be input.
@@ -2138,9 +2222,7 @@ Java_org_cef_browser_CefBrowser_1N_N_1SendKeyEvent(JNIEnv* env,
   } else if (cef_event.native_key_code == 0 && key_code == JNI_STATIC(SDLK_DOWN)) {
     cef_event.native_key_code = kVK_DownArrow;
     cef_event.unmodified_character = /* NSDownArrowFunctionKey */ 0xF701;
-  } else if (cef_event.native_key_code == 0 &&
-             (key_code == JNI_STATIC(SDLK_RETURN) ||
-              key_code == JNI_STATIC(SDLK_KP_ENTER))) {
+  } else if (cef_event.native_key_code == 0 && key_code == JNI_STATIC(SDLK_RETURN)) {
     cef_event.native_key_code = kVK_Return;
     cef_event.unmodified_character = kReturnCharCode;
   } else if (cef_event.native_key_code == 0 && key_code == JNI_STATIC(SDLK_ESCAPE)) {
@@ -2164,7 +2246,7 @@ Java_org_cef_browser_CefBrowser_1N_N_1SendKeyEvent(JNIEnv* env,
     if (cef_event.native_key_code == -1)
       return;
 
-    cef_event.unmodified_character = 0;
+    cef_event.unmodified_character = KeypadMacChar(sdl_scancode);
   } else if (cef_event.native_key_code == 0) {
     cef_event.native_key_code = GetMacKeyCodeFromChar(key_char);
     if (cef_event.native_key_code == -1)
